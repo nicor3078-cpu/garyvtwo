@@ -14,12 +14,12 @@ const alternativeProviders: Record<
   groq: {
     name: "Groq AI",
     baseUrl: "https://api.groq.com/openai/v1",
-    model: "llama-3.3-70b-versatile",
+    model: "openai/gpt-oss-20b",
   },
   openrouter: {
     name: "OpenRouter",
     baseUrl: "https://openrouter.ai/api/v1",
-    model: "meta-llama/llama-3-8b-instruct:free",
+    model: "inclusionai/ling-3.2-flash:free",
   },
   mistral: {
     name: "Mistral AI",
