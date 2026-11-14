@@ -227,9 +227,7 @@ export async function askGary(
   if (activeProvider !== "gemini") {
     const apiKey = await getProviderApiKey(activeProvider);
     const providerNames: Record<Exclude<AIProvider, "gemini">, string> = {
-      groq: "Groq AI",
       openrouter: "OpenRouter",
-      mistral: "Mistral AI",
     };
     if (!apiKey) {
       throw new ProviderChatError(

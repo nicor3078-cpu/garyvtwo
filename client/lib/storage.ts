@@ -2,16 +2,14 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 
 const KEYS = {
   USER_API_KEY: "gary_user_api_key",
-  GROQ_API_KEY: "gary_groq_api_key",
   OPENROUTER_API_KEY: "gary_openrouter_api_key",
-  MISTRAL_API_KEY: "gary_mistral_api_key",
   ACTIVE_PROVIDER: "gary_active_provider",
   MEMORY_VAULT: "gary_memory_vault",
   CONVERSATIONS: "gary_conversations",
   CURRENT_CONVERSATION: "gary_current_conversation",
 };
 
-export type AIProvider = "gemini" | "groq" | "openrouter" | "mistral";
+export type AIProvider = "gemini" | "openrouter";
 
 export interface ProviderSettings {
   activeProvider: AIProvider;
@@ -19,9 +17,7 @@ export interface ProviderSettings {
 }
 
 const PROVIDER_KEY_STORAGE: Record<Exclude<AIProvider, "gemini">, string> = {
-  groq: KEYS.GROQ_API_KEY,
   openrouter: KEYS.OPENROUTER_API_KEY,
-  mistral: KEYS.MISTRAL_API_KEY,
 };
 
 export interface MemoryVault {
@@ -83,13 +79,11 @@ export async function clearProviderApiKey(provider: AIProvider): Promise<void> {
 export async function getActiveProvider(): Promise<AIProvider> {
   try {
     const provider = await AsyncStorage.getItem(KEYS.ACTIVE_PROVIDER);
-    if (
-      provider === "gemini" ||
-      provider === "groq" ||
-      provider === "openrouter" ||
-      provider === "mistral"
-    ) {
-      return provider;
+    if (provider === "gemini" || provider === "openrouter") return provider;
+
+    // Disable providers removed from Settings without deleting their stored keys.
+    if (provider === "groq" || provider === "mistral") {
+      await AsyncStorage.setItem(KEYS.ACTIVE_PROVIDER, "gemini");
     }
   } catch {
     // A missing or unreadable preference keeps Gemini as the default.
@@ -102,16 +96,14 @@ export async function setActiveProvider(provider: AIProvider): Promise<void> {
 }
 
 export async function getProviderSettings(): Promise<ProviderSettings> {
-  const [activeProvider, gemini, groq, openrouter, mistral] = await Promise.all([
+  const [activeProvider, gemini, openrouter] = await Promise.all([
     getActiveProvider(),
     getProviderApiKey("gemini"),
-    getProviderApiKey("groq"),
     getProviderApiKey("openrouter"),
-    getProviderApiKey("mistral"),
   ]);
   return {
     activeProvider,
-    keys: { gemini, groq, openrouter, mistral },
+    keys: { gemini, openrouter },
   };
 }
 

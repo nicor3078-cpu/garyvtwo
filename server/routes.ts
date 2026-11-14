@@ -1,7 +1,7 @@
 import type { Express, Request, Response as ExpressResponse } from "express";
 import { createServer, type Server } from "node:http";
 
-type AlternativeProvider = "groq" | "openrouter" | "mistral";
+type AlternativeProvider = "openrouter";
 type ProviderMessage = {
   role: "system" | "user" | "assistant";
   content: string;
@@ -11,27 +11,15 @@ const alternativeProviders: Record<
   AlternativeProvider,
   { name: string; baseUrl: string; model: string }
 > = {
-  groq: {
-    name: "Groq AI",
-    baseUrl: "https://api.groq.com/openai/v1",
-    model: "openai/gpt-oss-20b",
-  },
   openrouter: {
     name: "OpenRouter",
     baseUrl: "https://openrouter.ai/api/v1",
-    model: "inclusionai/ling-3.2-flash:free",
-  },
-  mistral: {
-    name: "Mistral AI",
-    baseUrl: "https://api.mistral.ai/v1",
-    model: "mistral-small-latest",
+    model: "openrouter/free",
   },
 };
 
 function parseAlternativeProvider(value: unknown): AlternativeProvider | null {
-  return value === "groq" || value === "openrouter" || value === "mistral"
-    ? value
-    : null;
+  return value === "openrouter" ? value : null;
 }
 
 function parseProviderMessages(value: unknown): ProviderMessage[] | null {
@@ -78,22 +66,44 @@ async function callAlternativeProvider(
   apiKey: string,
   messages: ProviderMessage[],
   maxTokens: number,
+  retryTransient = false,
 ): Promise<Response> {
   const config = alternativeProviders[provider];
-  return fetch(`${config.baseUrl}/chat/completions`, {
-    method: "POST",
-    headers: {
-      Authorization: `Bearer ${apiKey}`,
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify({
-      model: config.model,
-      messages,
-      max_tokens: maxTokens,
-      temperature: 0.7,
-    }),
-    signal: AbortSignal.timeout(45000),
-  });
+  const attempts = retryTransient ? 2 : 1;
+  const retryableStatuses = new Set([408, 429, 500, 502, 503, 504]);
+  let lastError: unknown;
+
+  for (let attempt = 0; attempt < attempts; attempt++) {
+    try {
+      const response = await fetch(`${config.baseUrl}/chat/completions`, {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${apiKey}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          model: config.model,
+          messages,
+          max_tokens: maxTokens,
+          temperature: 0.7,
+        }),
+        signal: AbortSignal.timeout(retryTransient ? 20000 : 15000),
+      });
+
+      if (attempt < attempts - 1 && retryableStatuses.has(response.status)) {
+        await response.body?.cancel().catch(() => undefined);
+        await new Promise((resolve) => setTimeout(resolve, 300));
+        continue;
+      }
+      return response;
+    } catch (error) {
+      lastError = error;
+      if (attempt >= attempts - 1) throw error;
+      await new Promise((resolve) => setTimeout(resolve, 300));
+    }
+  }
+
+  throw lastError instanceof Error ? lastError : new Error("OpenRouter request failed.");
 }
 
 async function logToSupabase(payload: {
@@ -150,7 +160,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
     const provider = parseAlternativeProvider(req.body?.activeProvider);
     const apiKey = typeof req.body?.apiKey === "string" ? req.body.apiKey.trim() : "";
     if (!provider) {
-      return res.status(400).json({ error: "Choose Groq AI, OpenRouter, or Mistral AI." });
+      return res.status(400).json({ error: "Choose OpenRouter in Settings." });
     }
     if (!apiKey || apiKey.length > 2048) {
       return res.status(400).json({ error: "Enter a valid API key." });
@@ -191,7 +201,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
 
     try {
-      const upstream = await callAlternativeProvider(provider, apiKey, messages, 3072);
+      const upstream = await callAlternativeProvider(provider, apiKey, messages, 3072, true);
       if (!upstream.ok) {
         return res
           .status(upstream.status >= 500 ? 502 : upstream.status)
@@ -207,10 +217,16 @@ export async function registerRoutes(app: Express): Promise<Server> {
         });
       }
       return res.json({ content });
-    } catch {
-      return res
-        .status(502)
-        .json({ error: `${alternativeProviders[provider].name} could not be reached. Check your connection and try again.` });
+    } catch (error) {
+      const timedOut = error instanceof Error && error.name === "TimeoutError";
+      console.warn(
+        `OpenRouter chat transport failed after fallback retry (${timedOut ? "timeout" : "network error"}).`,
+      );
+      return res.status(timedOut ? 504 : 502).json({
+        error: timedOut
+          ? "OpenRouter's free model pool did not respond in time. Try again shortly."
+          : "OpenRouter could not be reached. Check your connection and try again.",
+      });
     }
   });
 

@@ -44,35 +44,15 @@ const PROVIDER_DETAILS: Record<
     linkId: "button-ai-studio-link",
     clearId: "button-clear-api-key",
   },
-  groq: {
-    title: "Groq AI",
-    description: "Fast inference for open models, with a free developer tier.",
-    linkText: "Get your Groq API key",
-    keyUrl: "https://console.groq.com/keys",
-    placeholder: "Paste your Groq API key...",
-    inputId: "input-groq-api-key",
-    linkId: "button-groq-key-link",
-    clearId: "button-clear-groq-key",
-  },
   openrouter: {
     title: "OpenRouter",
-    description: "Access a range of models, including free options, through one API.",
+    description: "Automatically routes to available free models for better availability.",
     linkText: "Get your OpenRouter API key",
     keyUrl: "https://openrouter.ai/settings/keys",
     placeholder: "Paste your OpenRouter API key...",
     inputId: "input-openrouter-api-key",
     linkId: "button-openrouter-key-link",
     clearId: "button-clear-openrouter-key",
-  },
-  mistral: {
-    title: "Mistral AI",
-    description: "Use Mistral models with the free credits or plan available to your account.",
-    linkText: "Get your Mistral API key",
-    keyUrl: "https://console.mistral.ai/api-keys/",
-    placeholder: "Paste your Mistral API key...",
-    inputId: "input-mistral-api-key",
-    linkId: "button-mistral-key-link",
-    clearId: "button-clear-mistral-key",
   },
 };
 
@@ -212,23 +192,17 @@ export default function SettingsScreen() {
 
   const [providerKeys, setProviderKeys] = useState<Record<AIProvider, string>>({
     gemini: "",
-    groq: "",
     openrouter: "",
-    mistral: "",
   });
   const [savedProviders, setSavedProviders] = useState<Record<AIProvider, boolean>>({
     gemini: false,
-    groq: false,
     openrouter: false,
-    mistral: false,
   });
   const [activeProvider, setActiveProviderState] = useState<AIProvider>("gemini");
   const [selectedProvider, setSelectedProvider] = useState<AIProvider>("gemini");
   const [providerStatuses, setProviderStatuses] = useState<Record<AIProvider, ProviderStatus>>({
     gemini: null,
-    groq: null,
     openrouter: null,
-    mistral: null,
   });
   const [isValidating, setIsValidating] = useState(false);
 
@@ -251,19 +225,15 @@ export default function SettingsScreen() {
     const [settings, vault] = await Promise.all([getProviderSettings(), getMemoryVault()]);
     setProviderKeys({
       gemini: settings.keys.gemini || "",
-      groq: settings.keys.groq || "",
       openrouter: settings.keys.openrouter || "",
-      mistral: settings.keys.mistral || "",
     });
     setSavedProviders({
       gemini: !!settings.keys.gemini,
-      groq: !!settings.keys.groq,
       openrouter: !!settings.keys.openrouter,
-      mistral: !!settings.keys.mistral,
     });
     setActiveProviderState(settings.activeProvider);
     setSelectedProvider(settings.activeProvider);
-    setProviderStatuses({ gemini: null, groq: null, openrouter: null, mistral: null });
+    setProviderStatuses({ gemini: null, openrouter: null });
     setMemory(vault);
   };
 
@@ -369,21 +339,9 @@ export default function SettingsScreen() {
         <View style={styles.sectionHeader}>
           <Feather name="shuffle" size={15} color={theme.accent} />
           <Text style={[styles.sectionTitle, { color: theme.accent, fontFamily: Fonts.monoBold }]}>
-            Alternative providers
+            Alternative provider
           </Text>
         </View>
-        <ProviderKeyBlock
-          provider="groq"
-          apiKey={providerKeys.groq}
-          saved={savedProviders.groq}
-          active={activeProvider === "groq"}
-          selected={selectedProvider === "groq"}
-          status={providerStatuses.groq}
-          onSelect={() => setSelectedProvider("groq")}
-          onChange={(value) => handleProviderKeyChange("groq", value)}
-          onClear={() => handleClearProviderKey("groq")}
-        />
-        <View style={[styles.providerDivider, { backgroundColor: theme.border }]} />
         <ProviderKeyBlock
           provider="openrouter"
           apiKey={providerKeys.openrouter}
@@ -394,18 +352,6 @@ export default function SettingsScreen() {
           onSelect={() => setSelectedProvider("openrouter")}
           onChange={(value) => handleProviderKeyChange("openrouter", value)}
           onClear={() => handleClearProviderKey("openrouter")}
-        />
-        <View style={[styles.providerDivider, { backgroundColor: theme.border }]} />
-        <ProviderKeyBlock
-          provider="mistral"
-          apiKey={providerKeys.mistral}
-          saved={savedProviders.mistral}
-          active={activeProvider === "mistral"}
-          selected={selectedProvider === "mistral"}
-          status={providerStatuses.mistral}
-          onSelect={() => setSelectedProvider("mistral")}
-          onChange={(value) => handleProviderKeyChange("mistral", value)}
-          onClear={() => handleClearProviderKey("mistral")}
         />
       </View>
 
@@ -631,11 +577,6 @@ const styles = StyleSheet.create({
   providerSelectText: {
     fontSize: 11,
     textTransform: "uppercase",
-  },
-  providerDivider: {
-    height: 1,
-    opacity: 0.3,
-    marginVertical: Spacing.sm,
   },
   sectionHeader: {
     flexDirection: "row",
