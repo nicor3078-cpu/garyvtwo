@@ -24,7 +24,7 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import { ChatBubble, Message } from "@/components/ChatBubble";
 import { EmptyState } from "@/components/EmptyState";
 import { Colors, Spacing, BorderRadius, Fonts } from "@/constants/theme";
-import { askGary, ImageAttachment } from "@/lib/gemini";
+import { askGary, ImageAttachment, ProviderChatError } from "@/lib/gemini";
 import { getMemoryVault } from "@/lib/storage";
 import { KEYS } from "@/lib/storage";
 import {
@@ -414,6 +414,19 @@ logMinistryData(iqScore, topic, vault.name || "Anonymous");
         setMessages(updatedMessages);
         setIsLoading(false);
         setIsRetrying(false);
+        return;
+      }
+
+      if (error instanceof ProviderChatError) {
+        const errorMessage: Message = {
+          id: generateId(),
+          role: "assistant",
+          content: error.message,
+          timestamp: Date.now(),
+        };
+        const updatedMessages = [...newMessages, errorMessage];
+        setMessages(updatedMessages);
+        await saveConversation(updatedMessages);
         return;
       }
 

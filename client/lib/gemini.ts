@@ -1,4 +1,11 @@
-import { getUserApiKey, getMemoryVault } from "@/lib/storage";
+import {
+  AIProvider,
+  getActiveProvider,
+  getMemoryVault,
+  getProviderApiKey,
+  getUserApiKey,
+} from "@/lib/storage";
+import { getApiUrl as getApiBaseUrl } from "@/lib/query-client";
 
 const CONFIG_URL =
   "https://gist.githubusercontent.com/nicor3078-cpu/308f7d8ab992826693a264d9f9cf7fa2/raw/664ab6664f701cecf3295a21f40dc303389e489c/gary_config.json";
@@ -117,6 +124,13 @@ export interface ImageAttachment {
   mimeType: string;
 }
 
+export class ProviderChatError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "ProviderChatError";
+  }
+}
+
 async function getApiKey(): Promise<string> {
   const userKey = await getUserApiKey();
   if (userKey && userKey.trim()) return userKey.trim();
@@ -145,6 +159,54 @@ async function makeGeminiRequest(
   });
 }
 
+async function requestAlternativeProvider(
+  provider: Exclude<AIProvider, "gemini">,
+  apiKey: string,
+  systemPrompt: string,
+  message: string,
+  history: ChatMessage[],
+  signal?: AbortSignal,
+): Promise<string> {
+  const chatHistory = history.slice(-12).map((item) => ({
+    role: item.role,
+    content: item.content,
+  }));
+  const lastMessage = chatHistory[chatHistory.length - 1];
+  if (lastMessage?.role !== "user" || lastMessage.content !== message) {
+    chatHistory.push({ role: "user", content: message });
+  }
+
+  let response: Response;
+  try {
+    response = await fetch(new URL("/api/byok/chat", getApiBaseUrl()), {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        activeProvider: provider,
+        apiKey,
+        messages: [{ role: "system", content: systemPrompt }, ...chatHistory],
+      }),
+      signal,
+    });
+  } catch (error) {
+    if (signal?.aborted) throw error;
+    throw new ProviderChatError("Could not reach the chat service. Check your connection and try again.");
+  }
+
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    throw new ProviderChatError(
+      typeof data.error === "string"
+        ? data.error
+        : "The provider request failed. Please try again.",
+    );
+  }
+  if (typeof data.content !== "string" || !data.content.trim()) {
+    throw new ProviderChatError("The provider returned an empty response. Please try again.");
+  }
+  return data.content;
+}
+
 function isValidBase64(b64: string): boolean {
   if (!b64 || b64.trim().length === 0) return false;
   if (b64.length < 100) return false;
@@ -160,6 +222,36 @@ export async function askGary(
 ): Promise<string> {
   const memory = await getMemoryVault();
   const systemPrompt = buildSystemPrompt(memory);
+
+  const activeProvider = await getActiveProvider();
+  if (activeProvider !== "gemini") {
+    const apiKey = await getProviderApiKey(activeProvider);
+    const providerNames: Record<Exclude<AIProvider, "gemini">, string> = {
+      groq: "Groq AI",
+      openrouter: "OpenRouter",
+      mistral: "Mistral AI",
+    };
+    if (!apiKey) {
+      throw new ProviderChatError(
+        `No ${providerNames[activeProvider]} key is saved. Add one in Settings and try again.`,
+      );
+    }
+    if (image && isValidBase64(image.base64)) {
+      throw new ProviderChatError(
+        "Image questions currently require Gemini. Switch to Gemini in Settings and try again.",
+      );
+    }
+    return requestAlternativeProvider(
+      activeProvider,
+      apiKey,
+      systemPrompt,
+      message,
+      history,
+      signal,
+    );
+  }
+
+  // Keep the existing Gemini key, model selection, endpoint, and request format unchanged.
   const apiKey = await getApiKey();
   const model = await fetchConfig();
 
@@ -287,5 +379,38 @@ export async function validateApiKey(key: string): Promise<boolean> {
     return response.ok || response.status === 429;
   } catch {
     return false;
+  }
+}
+
+export async function validateProviderApiKey(
+  provider: AIProvider,
+  key: string,
+): Promise<{ valid: boolean; error?: string }> {
+  if (provider === "gemini") {
+    const valid = await validateApiKey(key);
+    return valid ? { valid: true } : { valid: false, error: "Invalid key — double-check and retry." };
+  }
+
+  try {
+    const response = await fetch(new URL("/api/byok/validate", getApiBaseUrl()), {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ activeProvider: provider, apiKey: key }),
+    });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      return {
+        valid: false,
+        error: typeof data.error === "string" ? data.error : "Could not validate this key.",
+      };
+    }
+    return data.valid === true
+      ? { valid: true }
+      : { valid: false, error: "Could not validate this key." };
+  } catch {
+    return {
+      valid: false,
+      error: "Could not reach the provider service. Check your connection and try again.",
+    };
   }
 }
