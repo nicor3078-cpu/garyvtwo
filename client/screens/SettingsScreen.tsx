@@ -19,17 +19,11 @@ import { KeyboardAwareScrollViewCompat } from "@/components/KeyboardAwareScrollV
 import { Colors, Spacing, BorderRadius, Fonts } from "@/constants/theme";
 import {
   AIProvider,
-  clearProviderApiKey,
-  getMemoryVault,
-  getProviderSettings,
   MemoryVault,
-  saveMemoryVault,
-  setActiveProvider,
-  setProviderApiKey,
 } from "@/lib/storage";
-import { validateProviderApiKey } from "@/lib/gemini";
+import { useGARYState } from "@/lib/gary-state";
 
-const AI_STUDIO_URL = "https://aistudio.google.com/app/apikey";
+const AI_STUDIO_URL = "https://aistudio.google.com/apikey";
 const PROVIDER_DETAILS: Record<
   AIProvider,
   { title: string; description: string; linkText: string; keyUrl: string; placeholder: string; inputId: string; linkId: string; clearId: string }
@@ -48,7 +42,7 @@ const PROVIDER_DETAILS: Record<
     title: "OpenRouter",
     description: "Automatically routes to available free models for better availability.",
     linkText: "Get your OpenRouter API key",
-    keyUrl: "https://openrouter.ai/settings/keys",
+    keyUrl: "https://openrouter.ai/keys",
     placeholder: "Paste your OpenRouter API key...",
     inputId: "input-openrouter-api-key",
     linkId: "button-openrouter-key-link",
@@ -189,6 +183,14 @@ export default function SettingsScreen() {
   const theme = Colors.dark;
   const headerHeight = useHeaderHeight();
   const tabBarHeight = useBottomTabBarHeight();
+  const {
+    isReady,
+    providerSettings,
+    memoryVault,
+    validateAndSaveProviderKey,
+    clearProviderKey,
+    saveMemoryProfile,
+  } = useGARYState();
 
   const [providerKeys, setProviderKeys] = useState<Record<AIProvider, string>>({
     gemini: "",
@@ -214,28 +216,25 @@ export default function SettingsScreen() {
   });
   const [isSavingMemory, setIsSavingMemory] = useState(false);
   const [memorySaved, setMemorySaved] = useState(false);
+  const [memorySaveError, setMemorySaveError] = useState<string | null>(null);
 
   useFocusEffect(
     useCallback(() => {
-      loadData();
-    }, [])
+      if (!isReady) return;
+      setProviderKeys({
+        gemini: providerSettings.keys.gemini || "",
+        openrouter: providerSettings.keys.openrouter || "",
+      });
+      setSavedProviders({
+        gemini: !!providerSettings.keys.gemini,
+        openrouter: !!providerSettings.keys.openrouter,
+      });
+      setActiveProviderState(providerSettings.activeProvider);
+      setSelectedProvider(providerSettings.activeProvider);
+      setProviderStatuses({ gemini: null, openrouter: null });
+      setMemory(memoryVault);
+    }, [isReady, providerSettings, memoryVault])
   );
-
-  const loadData = async () => {
-    const [settings, vault] = await Promise.all([getProviderSettings(), getMemoryVault()]);
-    setProviderKeys({
-      gemini: settings.keys.gemini || "",
-      openrouter: settings.keys.openrouter || "",
-    });
-    setSavedProviders({
-      gemini: !!settings.keys.gemini,
-      openrouter: !!settings.keys.openrouter,
-    });
-    setActiveProviderState(settings.activeProvider);
-    setSelectedProvider(settings.activeProvider);
-    setProviderStatuses({ gemini: null, openrouter: null });
-    setMemory(vault);
-  };
 
   const handleSaveProviderKey = async () => {
     const provider = selectedProvider;
@@ -251,12 +250,7 @@ export default function SettingsScreen() {
     setIsValidating(true);
     setProviderStatuses((statuses) => ({ ...statuses, [provider]: null }));
     try {
-      const validation = await validateProviderApiKey(provider, key);
-      if (!validation.valid) {
-        throw new Error(validation.error || "Could not validate this key.");
-      }
-      await setProviderApiKey(provider, key);
-      await setActiveProvider(provider);
+      await validateAndSaveProviderKey(provider, key);
       setSavedProviders((saved) => ({ ...saved, [provider]: true }));
       setActiveProviderState(provider);
       setProviderStatuses((statuses) => ({
@@ -283,25 +277,29 @@ export default function SettingsScreen() {
   };
 
   const handleClearProviderKey = async (provider: AIProvider) => {
-    await clearProviderApiKey(provider);
+    const nextSettings = await clearProviderKey(provider);
     setProviderKeys((keys) => ({ ...keys, [provider]: "" }));
     setSavedProviders((saved) => ({ ...saved, [provider]: false }));
     setProviderStatuses((statuses) => ({ ...statuses, [provider]: null }));
-    if (provider === activeProvider) {
-      setActiveProviderState("gemini");
-      setSelectedProvider("gemini");
-    }
+    setActiveProviderState(nextSettings.activeProvider);
+    setSelectedProvider(nextSettings.activeProvider);
   };
 
   const handleSaveMemory = async () => {
     setIsSavingMemory(true);
-    await saveMemoryVault(memory);
-    setIsSavingMemory(false);
-    setMemorySaved(true);
-    if (Platform.OS !== "web") {
-      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+    setMemorySaveError(null);
+    try {
+      await saveMemoryProfile(memory);
+      setMemorySaved(true);
+      if (Platform.OS !== "web") {
+        Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+      }
+      setTimeout(() => setMemorySaved(false), 2500);
+    } catch {
+      setMemorySaveError("Could not save your profile. Please try again.");
+    } finally {
+      setIsSavingMemory(false);
     }
-    setTimeout(() => setMemorySaved(false), 2500);
   };
 
   const handleProviderKeyChange = (provider: AIProvider, value: string) => {
@@ -357,7 +355,7 @@ export default function SettingsScreen() {
 
       <Pressable
         onPress={handleSaveProviderKey}
-        disabled={isValidating || !providerKeys[selectedProvider].trim()}
+        disabled={isValidating}
         style={({ pressed }) => [
           styles.button,
           {
@@ -496,6 +494,12 @@ export default function SettingsScreen() {
           numberOfLines={3}
           testID="input-interests"
         />
+
+        {memorySaveError ? (
+          <Text style={[styles.statusText, { color: theme.error, fontFamily: Fonts.mono }]}>
+            {memorySaveError}
+          </Text>
+        ) : null}
 
         <Pressable
           onPress={handleSaveMemory}

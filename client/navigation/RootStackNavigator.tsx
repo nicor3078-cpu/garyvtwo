@@ -1,10 +1,12 @@
 import React from "react";
 import { createNativeStackNavigator } from "@react-navigation/native-stack";
+import type { NavigatorScreenParams } from "@react-navigation/native";
 
 import MainTabNavigator from "@/navigation/MainTabNavigator";
 import TopicDetailScreen from "@/screens/TopicDetailScreen";
 import { useScreenOptions } from "@/hooks/useScreenOptions";
 import { Message } from "@/components/ChatBubble";
+import type { MainTabParamList } from "@/navigation/MainTabNavigator";
 
 interface Conversation {
   id: string;
@@ -14,7 +16,7 @@ interface Conversation {
 }
 
 export type RootStackParamList = {
-  Main: undefined;
+  Main: NavigatorScreenParams<MainTabParamList> | undefined;
   TopicDetail: { conversation: Conversation };
 };
 

@@ -81,8 +81,8 @@ export async function getActiveProvider(): Promise<AIProvider> {
     const provider = await AsyncStorage.getItem(KEYS.ACTIVE_PROVIDER);
     if (provider === "gemini" || provider === "openrouter") return provider;
 
-    // Disable providers removed from Settings without deleting their stored keys.
-    if (provider === "groq" || provider === "mistral") {
+    // Normalize removed or invalid provider values without deleting saved keys.
+    if (provider !== null) {
       await AsyncStorage.setItem(KEYS.ACTIVE_PROVIDER, "gemini");
     }
   } catch {
@@ -110,7 +110,15 @@ export async function getProviderSettings(): Promise<ProviderSettings> {
 export async function getMemoryVault(): Promise<MemoryVault> {
   try {
     const data = await AsyncStorage.getItem(KEYS.MEMORY_VAULT);
-    if (data) return JSON.parse(data);
+    if (data) {
+      const profile = JSON.parse(data) as Partial<MemoryVault> | null;
+      return {
+        name: typeof profile?.name === "string" ? profile.name : "",
+        birthday: typeof profile?.birthday === "string" ? profile.birthday : "",
+        interests: typeof profile?.interests === "string" ? profile.interests : "",
+        grade: typeof profile?.grade === "string" ? profile.grade : "",
+      };
+    }
     return { name: "", birthday: "", interests: "", grade: "" };
   } catch {
     return { name: "", birthday: "", interests: "", grade: "" };

@@ -3,16 +3,20 @@ import { createBottomTabNavigator } from "@react-navigation/bottom-tabs";
 import { Feather } from "@expo/vector-icons";
 import { BlurView } from "expo-blur";
 import { Platform, StyleSheet } from "react-native";
+import type { NavigatorScreenParams } from "@react-navigation/native";
 
 import ChatStackNavigator from "@/navigation/ChatStackNavigator";
 import HistoryStackNavigator from "@/navigation/HistoryStackNavigator";
 import SettingsStackNavigator from "@/navigation/SettingsStackNavigator";
 import { Colors } from "@/constants/theme";
+import type { ChatStackParamList } from "@/navigation/ChatStackNavigator";
+import type { HistoryStackParamList } from "@/navigation/HistoryStackNavigator";
+import type { SettingsStackParamList } from "@/navigation/SettingsStackNavigator";
 
 export type MainTabParamList = {
-  ChatTab: undefined;
-  HistoryTab: undefined;
-  SettingsTab: undefined;
+  ChatTab: NavigatorScreenParams<ChatStackParamList> | undefined;
+  HistoryTab: NavigatorScreenParams<HistoryStackParamList> | undefined;
+  SettingsTab: NavigatorScreenParams<SettingsStackParamList> | undefined;
 };
 
 const Tab = createBottomTabNavigator<MainTabParamList>();

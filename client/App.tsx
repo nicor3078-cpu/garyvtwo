@@ -1,6 +1,9 @@
 import React, { useEffect } from "react";
 import { StyleSheet } from "react-native";
-import { NavigationContainer } from "@react-navigation/native";
+import {
+  NavigationContainer,
+  useNavigationContainerRef,
+} from "@react-navigation/native";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { KeyboardProvider } from "react-native-keyboard-controller";
 import { SafeAreaProvider } from "react-native-safe-area-context";
@@ -21,6 +24,9 @@ import { queryClient } from "@/lib/query-client";
 
 import RootStackNavigator from "@/navigation/RootStackNavigator";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
+import OnboardingModal from "@/components/OnboardingModal";
+import { GARYStateProvider, useGARYState } from "@/lib/gary-state";
+import type { RootStackParamList } from "@/navigation/RootStackNavigator";
 
 SplashScreen.preventAutoHideAsync();
 
@@ -45,15 +51,41 @@ export default function App() {
         <SafeAreaProvider>
           <GestureHandlerRootView style={styles.root}>
             <KeyboardProvider>
-              <NavigationContainer>
-                <RootStackNavigator />
-              </NavigationContainer>
-              <StatusBar style="light" />
+              <GARYStateProvider>
+                <AppNavigation />
+              </GARYStateProvider>
             </KeyboardProvider>
           </GestureHandlerRootView>
         </SafeAreaProvider>
       </QueryClientProvider>
     </ErrorBoundary>
+  );
+}
+
+function AppNavigation() {
+  const navigationRef = useNavigationContainerRef<RootStackParamList>();
+  const { onboardingStep } = useGARYState();
+
+  const routeToChatForSetup = () => {
+    if (!onboardingStep || !navigationRef.isReady()) return;
+    navigationRef.navigate("Main", {
+      screen: "ChatTab",
+      params: { screen: "Chat" },
+    });
+  };
+
+  useEffect(() => {
+    routeToChatForSetup();
+  }, [onboardingStep]);
+
+  return (
+    <>
+      <NavigationContainer ref={navigationRef} onReady={routeToChatForSetup}>
+        <RootStackNavigator />
+      </NavigationContainer>
+      <OnboardingModal />
+      <StatusBar style="light" />
+    </>
   );
 }
 

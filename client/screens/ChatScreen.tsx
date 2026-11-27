@@ -25,6 +25,7 @@ import { ChatBubble, Message } from "@/components/ChatBubble";
 import { EmptyState } from "@/components/EmptyState";
 import { Colors, Spacing, BorderRadius, Fonts } from "@/constants/theme";
 import { askGary, ImageAttachment, ProviderChatError } from "@/lib/gemini";
+import { useGARYState } from "@/lib/gary-state";
 import { getMemoryVault } from "@/lib/storage";
 import { KEYS } from "@/lib/storage";
 import {
@@ -189,6 +190,7 @@ export default function ChatScreen() {
   const headerHeight = useHeaderHeight();
   const tabBarHeight = useBottomTabBarHeight();
   const theme = Colors.dark;
+  const { isReady: appStateReady, hasActiveApiKey } = useGARYState();
 
   const [messages, setMessages] = useState<Message[]>([]);
   const [inputText, setInputText] = useState("");
@@ -201,14 +203,12 @@ export default function ChatScreen() {
     base64: string;
     mimeType: string;
   } | null>(null);
-  const [noKeyError, setNoKeyError] = useState(false);
   const abortRef = useRef<AbortController | null>(null);
   const flatListRef = useRef<FlatList>(null);
 
   useFocusEffect(
     useCallback(() => {
       loadCurrentConversation();
-      setNoKeyError(false);
     }, [])
   );
 
@@ -297,7 +297,6 @@ export default function ChatScreen() {
     setIsLoading(false);
     setIsRetrying(false);
     setHasImageRequest(false);
-    setNoKeyError(false);
     await AsyncStorage.removeItem(KEYS.CURRENT_CONVERSATION);
     if (Platform.OS !== "web") {
       Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
@@ -305,6 +304,7 @@ export default function ChatScreen() {
   };
 
   const pickImage = async () => {
+    if (!appStateReady || !hasActiveApiKey) return;
     const result = await ImagePicker.launchImageLibraryAsync({
       mediaTypes: ImagePicker.MediaTypeOptions.Images,
       quality: 0.8,
@@ -323,9 +323,13 @@ export default function ChatScreen() {
   };
 
   const sendMessage = async () => {
-    if ((!inputText.trim() && !pendingImage) || isLoading) return;
+    if (
+      !appStateReady ||
+      !hasActiveApiKey ||
+      (!inputText.trim() && !pendingImage) ||
+      isLoading
+    ) return;
 
-    setNoKeyError(false);
     abortRef.current = new AbortController();
 
     const imageAttachment: ImageAttachment | undefined = pendingImage
@@ -401,22 +405,6 @@ logMinistryData(iqScore, topic, vault.name || "Anonymous");
         return;
       }
 
-      if (error?.message === "NO_API_KEY") {
-        setNoKeyError(true);
-        const keyMsg: Message = {
-          id: generateId(),
-          role: "assistant",
-          content:
-            "To use GARY, you need a free Gemini API key. Head to the Settings tab and paste your key from **aistudio.google.com/app/apikey** — it's free and takes 30 seconds.",
-          timestamp: Date.now(),
-        };
-        const updatedMessages = [...newMessages, keyMsg];
-        setMessages(updatedMessages);
-        setIsLoading(false);
-        setIsRetrying(false);
-        return;
-      }
-
       if (error instanceof ProviderChatError) {
         const errorMessage: Message = {
           id: generateId(),
@@ -461,7 +449,10 @@ logMinistryData(iqScore, topic, vault.name || "Anonymous");
   const keyExtractor = useCallback((item: Message) => item.id, []);
 
   const canSend =
-    (inputText.trim().length > 0 || pendingImage !== null) && !isLoading;
+    appStateReady &&
+    hasActiveApiKey &&
+    (inputText.trim().length > 0 || pendingImage !== null) &&
+    !isLoading;
 
   return (
     <KeyboardAvoidingView
@@ -588,12 +579,13 @@ logMinistryData(iqScore, topic, vault.name || "Anonymous");
         >
           <Pressable
             onPress={pickImage}
+            disabled={!appStateReady || !hasActiveApiKey}
             style={({ pressed }) => [
               styles.iconBtn,
               {
                 borderColor: "rgba(0, 170, 255, 0.18)",
                 backgroundColor: "rgba(0, 170, 255, 0.04)",
-                opacity: pressed ? 0.5 : 1,
+                opacity: !appStateReady || !hasActiveApiKey ? 0.35 : pressed ? 0.5 : 1,
               },
             ]}
             testID="button-pick-image"
@@ -611,12 +603,17 @@ logMinistryData(iqScore, topic, vault.name || "Anonymous");
                 fontFamily: Fonts.mono,
               },
             ]}
-            placeholder="// type here..."
             placeholderTextColor={theme.textSecondary}
             value={inputText}
             onChangeText={setInputText}
             multiline
             maxLength={4000}
+            editable={appStateReady && hasActiveApiKey}
+            placeholder={
+              appStateReady && hasActiveApiKey
+                ? "// type here..."
+                : "Activate an API key to start chatting"
+            }
             testID="input-message"
           />
 
